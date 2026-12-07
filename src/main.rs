@@ -1,20 +1,17 @@
-//! SigmaOS-aliases — CLI over the persistent aliases-item store.
+//! SigmaOS-aliases CLI — manage shell aliases.
 //!
-//! Commands:
-//!   aliases-item add <id> <name> [kind] [detail]
-//!   aliases-item list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   aliases list [--all]        List managed aliases (or merged with rc)
+//!   aliases set NAME VALUE      Define an alias
+//!   aliases unset NAME          Remove an alias
+//!   aliases get NAME            Show one alias
+//!   aliases install-rc          Add source line to shell rc file
+//!   aliases show NAME           Print `alias name='value'` line
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_ALIASES_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/aliases.db`.
+//! Env: SIGMAOS_ALIASES_DIR, SIGMAOS_SHELL_RC.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use aliases::{Aliases, AliasesItem, Event};
+use aliases::{install_rc_source, list, merged_with_rc, set, unset, Alias};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-aliases: {msg}");
@@ -23,142 +20,104 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: sigmaos-aliases [--store PATH] <command>\n\
+        "usage: sigmaos-aliases <command>\n\
          \n\
          commands:\n\
-         \x20 aliases-item add <id> <name> [kind] [detail]\n\
-         \x20 aliases-item list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
+         \x20 list [--all]\n\
+         \x20 set NAME VALUE\n\
+         \x20 unset NAME\n\
+         \x20 get NAME\n\
+         \x20 show NAME\n\
+         \x20 install-rc"
     );
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_ALIASES_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/aliases.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/aliases.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("aliases.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn find<'a>(all: &'a [Alias], name: &str) -> Option<&'a Alias> {
+    all.iter().find(|a| a.name == name)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match Aliases::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "aliases-item" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_aliases_item(AliasesItem {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match args[0].as_str() {
+        "list" => {
+            let merged = args.iter().any(|a| a == "--all" || a == "-a");
+            let result = if merged { merged_with_rc(None) } else { list() };
+            match result {
+                Ok(all) => {
+                    for a in all {
+                        println!("{}={}", a.name, a.value);
+                    }
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            Some("list") => {
-                for it in store.aliases_items() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("aliases-items: {}", store.aliases_item_count());
-            println!("events: {}", store.event_count());
         }
+        "set" => {
+            if args.len() < 3 {
+                usage();
+            }
+            // VALUE may contain spaces — join remaining args.
+            let value = args[2..].join(" ");
+            match set(&args[1], &value) {
+                Ok(()) => {
+                    println!("{}={}", args[1], value);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "unset" | "rm" => {
+            let Some(name) = args.get(1) else { usage() };
+            match unset(name) {
+                Ok(()) => {
+                    println!("removed {}", name);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "get" => {
+            let Some(name) = args.get(1) else { usage() };
+            match merged_with_rc(None) {
+                Ok(all) => match find(&all, name) {
+                    Some(a) => {
+                        println!("{}", a.value);
+                        ExitCode::SUCCESS
+                    }
+                    None => fail(format_args!("alias not found: {name}")),
+                },
+                Err(e) => fail(e),
+            }
+        }
+        "show" => {
+            let Some(name) = args.get(1) else { usage() };
+            match merged_with_rc(None) {
+                Ok(all) => match find(&all, name) {
+                    Some(a) => {
+                        let escaped = a.value.replace('\'', "'\\''");
+                        println!("alias {}='{}'", a.name, escaped);
+                        ExitCode::SUCCESS
+                    }
+                    None => fail(format_args!("alias not found: {name}")),
+                },
+                Err(e) => fail(e),
+            }
+        }
+        "install-rc" => match install_rc_source(None) {
+            Ok(true) => {
+                println!("installed source line into shell rc file");
+                ExitCode::SUCCESS
+            }
+            Ok(false) => {
+                println!("already installed");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
