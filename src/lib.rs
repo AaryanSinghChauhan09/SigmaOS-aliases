@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-aliases: real shell-alias management.
 //!
 //! Parses and edits `alias name='value'` lines in shell rc files

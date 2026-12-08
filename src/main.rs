@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-aliases CLI — manage shell aliases.
 //!
 //!   aliases list [--all]        List managed aliases (or merged with rc)
