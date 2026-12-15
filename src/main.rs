@@ -19,9 +19,7 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-aliases <command>\n\
+const USAGE: &str = "usage: sigmaos-aliases <command>\n\
          \n\
          commands:\n\
          \x20 list [--all]\n\
@@ -29,9 +27,16 @@ fn usage() -> ! {
          \x20 unset NAME\n\
          \x20 get NAME\n\
          \x20 show NAME\n\
-         \x20 install-rc"
-    );
+         \x20 install-rc";
+
+fn usage() -> ! {
+    eprintln!("{USAGE}");
     std::process::exit(2);
+}
+
+fn help() -> ! {
+    println!("{USAGE}");
+    std::process::exit(0);
 }
 
 fn find<'a>(all: &'a [Alias], name: &str) -> Option<&'a Alias> {
@@ -41,7 +46,7 @@ fn find<'a>(all: &'a [Alias], name: &str) -> Option<&'a Alias> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
-        usage();
+        help();
     }
     match args[0].as_str() {
         "list" => {
