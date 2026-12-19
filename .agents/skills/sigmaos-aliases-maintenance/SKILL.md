@@ -1,6 +1,6 @@
 ---
 name: sigmaos-aliases-maintenance
-description: Maintain SigmaOS-aliases (system): Shell aliases: command shortcut expansion
+description: "Maintain SigmaOS-aliases (system): Shell aliases: command shortcut expansion"
 ---
 
 # SigmaOS-aliases Maintenance & Parity Skill
