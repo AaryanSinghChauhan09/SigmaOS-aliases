@@ -7,7 +7,7 @@ description = "Shell aliases: command shortcut expansion"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-aliases"]
 depends_on = []
 
 [maturity]
