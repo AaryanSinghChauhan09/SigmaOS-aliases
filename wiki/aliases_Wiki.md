@@ -6,7 +6,7 @@ Shell aliases: command shortcut expansion
 
 SigmaOS-aliases is a SigmaOS component. **Language:** rust · **Tier:** 2 · **Stability:** beta
 
-**Provides:** `component`
+**Provides:** `sigmaos-aliases`
 
 **Depends on:** (none)
 
