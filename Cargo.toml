@@ -3,7 +3,7 @@ name = "SigmaOS-aliases"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS aliases component"
+description = "Shell aliases: command shortcut expansion"
 
 [lib]
 name = "aliases"
